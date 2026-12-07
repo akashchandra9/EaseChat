@@ -11,6 +11,11 @@
       />
 
       <link rel="stylesheet" href="css/style.css" />
+      <script>
+         const theme = localStorage.getItem('dark');
+         document.documentElement.classList.toggle('dark', theme === null
+            ? matchMedia('(prefers-color-scheme: dark)').matches : theme === 'true');
+      </script>
       <title>EaseChat</title>
    </head>
    <body>
@@ -19,7 +24,8 @@
             <h1>
                 EaseChat
             </h1>
-         <p>Choose a name and a room to start chatting.</p></header>
+            <p>Choose a name and a room to start chatting.</p>
+         </header>
          <main class="join-main">
             <form action="chat.html">
                <div class="form-control">

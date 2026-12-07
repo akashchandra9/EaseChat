@@ -1,30 +1,25 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<title>EaseChat</title>
-<link rel="stylesheet" href="css/style.css">
-</head>
-<body class="chat">
-<main>
-<header>
-<b class="avatar" aria-hidden="true">#</b>
-<div><strong id="room-name"></strong><br><button id="members" aria-haspopup="dialog">Members</button></div>
-<a href="index.html">Leave room</a>
-</header>
-<div class="access"><span id="status" role="status">Connecting…</span><button id="lock" hidden></button></div>
-<div id="requests" aria-live="polite"></div>
-<dialog><form method="dialog"><button>Close</button></form><h2>Room members</h2><ul id="users"></ul></dialog>
-<section class="chat-messages" role="log" aria-label="Messages"></section>
-<output id="transfer"></output>
-<form id="chat-form">
-<input hidden type="file" id="file">
-<button type="button" class="avatar" id="attach" aria-label="Share a file" title="Share a file (50 MB maximum)">+</button>
-<input id="msg" aria-label="Message" placeholder="Message…" autocomplete="off" enterkeyhint="send" required>
-<button class="btn" aria-label="Send message"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 3l19 9-19 9 3-9zM6 12h15"/></svg></button>
-</form>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>EaseChat</title><link rel="stylesheet" href="css/style.css"></head>
+<body class="chat"><main>
+<header><b class="logo">#</b><button id="members"><strong id="room"></strong><br><span id="count">Connecting…</span></button>
+<button id="settings" aria-label="Settings">⚙</button><a href="index.html">Leave</a></header>
+<div class="bar"><span id="status" role="status"></span><button hidden id="lock"></button></div>
+<div id="requests"></div>
+<section id="log" role="log" aria-label="Messages"></section>
+<div class="jump"><button id="latest" hidden>↓ Latest</button></div>
+<div id="typing" role="status"></div><output id="progress"></output>
+<div id="reply" hidden><span></span><button aria-label="Cancel reply">×</button></div>
+<form id="compose"><input hidden type="file" id="file"><button type="button" id="attach" aria-label="Attach file">+</button>
+<textarea rows="1" id="msg" placeholder="Message…" aria-label="Message"></textarea>
+<button class="primary" aria-label="Send message">➤</button></form>
 </main>
-<script src="/socket.io/socket.io.js"></script>
-<script src="js/script.js"></script>
-</body></html>
+<dialog id="people"><button class="close">Close</button><h2>Room members</h2><ul></ul></dialog>
+<dialog id="prefs"><button class="close">Done</button><h2>Settings</h2>
+<label><input type="checkbox" id="dark"> Dark mode</label>
+<label><input type="checkbox" id="sound"> Message sound</label>
+<label><input type="checkbox" id="buzz"> Vibration</label>
+<p>Alerts work while this chat is open. Device support varies.</p></dialog>
+<dialog id="viewer"><button class="close">Close ×</button><img alt="Shared image"></dialog>
+<script src="/socket.io/socket.io.js"></script><script src="js/script.js"></script></body></html>

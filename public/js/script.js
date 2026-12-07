@@ -1,187 +1,256 @@
-const $ = selector => document.querySelector(selector);
-const log = $('.chat-messages');
-const input = $('#msg');
-const params = new URLSearchParams(location.search);
-const room = params.get('room');
-const username = params.get('username');
-$('#room-name').textContent = room;
-$('#members').onclick = () => $('dialog').showModal();
-
-const socket = io();
-socket.on('connect', () => socket.emit('joinRoom', { username, room }));
-let sending = false;
-const transfers = new Map();
-const urls = new Set();
-let session = 0;
-function inactive(status) {
-   session++;
-   sending = false;
-   transfers.clear();
-   log.replaceChildren();
-   urls.forEach(url => URL.revokeObjectURL(url));
-   urls.clear();
-   input.value = '';
-   $('#file').value = '';
-   $('#transfer').textContent = '';
-   $('#attach').disabled = true;
-   $('#status').textContent = status;
-   $('#lock').hidden = true;
-   $('#requests').replaceChildren();
-   $('#users').replaceChildren();
-   $('#members').disabled = true;
-   $('#members').textContent = 'Members';
-   $('dialog').close();
-   input.disabled = $('#chat-form .btn').disabled = true;
-}
-inactive('Connecting...');
-socket.on('disconnect', () => inactive('Reconnecting...'));
-socket.on('waiting', () => inactive('Room locked. Request sent. Waiting for a member to admit you.'));
-socket.on('roomUsers', ({ users, locked, requests }) => {
-   input.disabled = $('#chat-form .btn').disabled = $('#members').disabled = false;
-   for (const id of transfers.keys()) if (!users.some(user => user.id === id)) transfers.delete(id);
-   if (!sending) $('#attach').disabled = false;
-   const lock = $('#lock');
-   lock.hidden = false;
-   lock.disabled = !locked && users.length < 2;
-   lock.textContent = locked ? 'Unlock' : 'Lock room';
-   lock.onclick = () => socket.emit('setLocked', !locked);
-   $('#status').textContent = locked ? 'Locked - entry needs approval' :
-      lock.disabled ? 'Open - 2 members needed to lock' : 'Open to everyone';
-   $('#requests').replaceChildren(...requests.map(({ id, username }) => {
-      const row = document.createElement('div');
-      const admit = element('button', 'Admit');
-      admit.onclick = () => socket.emit('admit', id);
-      row.append(element('span', username + ' wants to join'), admit);
-      return row;
-   }));
-   $('#members').textContent = users.length + ' online · View members';
-   $('#users').replaceChildren(...users.map(user => element('li', user.username)));
-});
-
-function element(tag, text) {
-   const node = document.createElement(tag);
-   node.textContent = text;
+const $=q=>document.querySelector(q);
+const log=$('#log'), input=$('#msg'), socket=io();
+const params=Object.fromEntries(new URLSearchParams(location.search));
+$('#room').textContent=params.room;
+const messages=new Map(), typing=new Map(), files=new Map(), urls=new Set();
+let reply=null, unread=0, epoch=0, sending=false, timer, lastTyped=0, audio;
+function el(tag,text,cls){
+   const node=document.createElement(tag);
+   if(text!=null) node.textContent=text;
+   if(cls) node.className=cls;
    return node;
 }
-
-socket.on('message', message => {
-   const mine = message.sender && message.sender === socket.id;
-   const follow = mine || log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-   const bubble = document.createElement('article');
-   bubble.className = !message.sender ? 'notice' : mine ? 'mine' : 'incoming';
-   if (message.sender && !mine) bubble.append(element('strong', message.username));
-   bubble.append(element('div', message.text));
-   if (message.attachment) renderFile(bubble, message.sender);
-   if (message.sender) bubble.append(element('small', message.time));
-   log.append(bubble);
-   if (follow) log.scrollTop = log.scrollHeight;
+function button(text,click,label){
+   const b=el('button',text);
+   b.onclick=click;
+   if(label)b.setAttribute('aria-label',label);
+   return b;
+}
+for(const b of document.querySelectorAll('.close')) b.onclick=()=>b.closest('dialog').close();
+$('#members').onclick=()=>$('#people').showModal();
+$('#settings').onclick=()=>$('#prefs').showModal();
+function enableAudio(){
+   if(!$('#sound').checked || !window.AudioContext)return;
+   audio ||= new AudioContext();
+   if(audio.state==='suspended')audio.resume().catch(()=>{});
+}
+document.addEventListener('click',enableAudio);
+for(const key of ['dark','sound','buzz']){
+   const box=$('#'+key);
+   const saved=localStorage.getItem(key);
+   box.checked=saved===null ? key==='dark' && matchMedia('(prefers-color-scheme:dark)').matches : saved==='true';
+   box.onchange=()=>{
+      localStorage.setItem(key,String(box.checked));
+      document.documentElement.classList.toggle('dark',$('#dark').checked);
+      enableAudio();
+   };
+}
+document.documentElement.classList.toggle('dark',$('#dark').checked);
+if(!navigator.vibrate){
+   $('#buzz').disabled=true;
+   $('#buzz').parentElement.append(' (unavailable here)');
+}
+function alertUser(){
+   if($('#buzz').checked)navigator.vibrate?.(80);
+   if(!$('#sound').checked || !audio)return;
+   const tone=audio.createOscillator(), gain=audio.createGain(), t=audio.currentTime;
+   tone.frequency.value=740;
+   gain.gain.setValueAtTime(.09,t);
+   gain.gain.exponentialRampToValueAtTime(.001,t+.18);
+   tone.connect(gain).connect(audio.destination);
+   tone.start();tone.stop(t+.2);
+}
+const near=()=>log.scrollHeight-log.scrollTop-log.clientHeight<45;
+function badge(){
+   if(near()&&!document.hidden&&!document.querySelector('dialog[open]'))unread=0;
+   document.title=(unread?'('+unread+') ':'')+'EaseChat';
+   $('#latest').hidden=near()&&!unread;
+   $('#latest').textContent=unread?'↓ '+unread+' unread':'↓ Latest';
+}
+function bottom(){log.scrollTop=log.scrollHeight;badge();}
+$('#latest').onclick=bottom;
+log.onscroll=badge;
+document.addEventListener('close',badge,true);
+new ResizeObserver(badge).observe(log);
+document.addEventListener('visibilitychange',badge);
+function choose(id){
+   reply=id;
+   $('#reply').hidden=!id;
+   $('#reply span').textContent=messages.get(id)?.summary||'';
+   if(id)input.focus();
+}
+$('#reply button').onclick=()=>choose(null);
+function showTyping(){
+   const names=[...typing.values()].map(v=>v.name);
+   $('#typing').textContent=names.length?names.join(', ')+(names.length===1?' is':' are')+' typing…':'';
+}
+function forget(id){clearTimeout(typing.get(id)?.timer);typing.delete(id);showTyping();}
+let users=new Map();
+socket.on('typing',(id,on)=>{
+   forget(id);
+   if(on && users.has(id))typing.set(id,{name:users.get(id),timer:setTimeout(()=>forget(id),3500)});
+   showTyping();
 });
-
-$('#chat-form').onsubmit = event => {
-   event.preventDefault();
-   if (!input.value.trim()) return;
-   socket.emit('chatMessage', input.value);
-   input.value = '';
-   input.focus();
+function stop(){
+   clearTimeout(timer);
+   if(lastTyped && socket.connected)socket.emit('typing',false);
+   lastTyped=0;
+}
+function grow(){
+   const follow=near();
+   input.style.height='auto';
+   input.style.height=input.scrollHeight+2+'px';
+   if(follow)bottom();
+}
+input.oninput=()=>{
+   grow();
+   if(!input.value.trim())return stop();
+   if(Date.now()-lastTyped>900){socket.emit('typing',true);lastTyped=Date.now();}
+   clearTimeout(timer);timer=setTimeout(stop,1800);
 };
-
-// Follow the visible viewport when the phone keyboard opens.
-const viewport = window.visualViewport;
-function resize() {
-   if (viewport.scale !== 1) return;
-   const bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-   document.body.style.height = viewport.height + 'px';
-   document.body.style.top = viewport.offsetTop + 'px';
-   if (bottom) log.scrollTop = log.scrollHeight;
+input.onblur=stop;
+input.onkeydown=e=>{
+   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(pointer:fine)').matches){
+      e.preventDefault();$('#compose').requestSubmit();
+   }
+};
+$('#compose').onsubmit=e=>{
+   e.preventDefault();
+   if(input.disabled||!input.value.trim())return;
+   socket.emit('chatMessage',input.value,reply);
+   input.value='';stop();choose(null);grow();input.focus();
+};
+function inactive(status){
+   epoch++;sending=false;stop();choose(null);
+   document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+   $('#viewer img').removeAttribute('src');
+   urls.forEach(url=>URL.revokeObjectURL(url));urls.clear();
+   messages.clear();files.clear();users.clear();
+   for(const id of typing.keys())forget(id);
+   for(const q of ['#log','#requests','ul','#progress'])$(q).replaceChildren();
+   input.value=$('#file').value='';unread=0;grow();badge();
+   $('#status').textContent=status;$('#count').textContent='EaseChat';
+   $('#lock').hidden=true;
+   input.disabled=$('#attach').disabled=$('.primary').disabled=$('#members').disabled=true;
 }
-if (viewport) {
-   viewport.addEventListener('resize', resize);
-   viewport.addEventListener('scroll', resize);
-   resize();
-}
-
-window.addEventListener('pagehide', () => {
-   socket.disconnect();
-   inactive('Disconnected');
+inactive('Connecting…');
+socket.on('connect',()=>socket.emit('joinRoom',params));
+socket.on('disconnect',()=>inactive('Reconnecting…'));
+socket.on('waiting',()=>inactive('Locked · Waiting for a member to admit you'));
+socket.on('state',state=>{
+   users=new Map(state.users.map(u=>[u.id,u.name]));
+   for(const id of typing.keys())if(!users.has(id))forget(id);
+   for(const id of files.keys())if(!users.has(id))files.delete(id);
+   input.disabled=$('.primary').disabled=$('#members').disabled=false;
+   $('#attach').disabled=sending;
+   $('#count').textContent=users.size+' online · Members';
+   $('ul').replaceChildren(...state.users.map(u=>el('li',u.name)));
+   const lock=$('#lock');
+   lock.hidden=false;lock.disabled=!state.locked&&users.size<2;
+   lock.textContent=state.locked?'Unlock':'Lock room';
+   lock.onclick=()=>socket.emit('lock',!state.locked);
+   $('#status').textContent=state.locked?'Locked · Approval required':lock.disabled?'Open · Two members needed to lock':'Open to everyone';
+   $('#requests').replaceChildren(...state.waiting.map(u=>{
+      const row=el('div');row.append(el('span',u.name+' wants to join'),button('Admit',()=>socket.emit('admit',u.id)));return row;
+   }));
 });
-window.addEventListener('pageshow', event => {
-   if (event.persisted) socket.connect();
+socket.on('notice',text=>{
+   const follow=near();log.append(el('div',text,'notice'));if(follow)bottom();
 });
-
-socket.on('fileStart', file => transfers.set(file.sender, { ...file, parts: [] }));
-socket.on('fileChunk', (id, bytes) => transfers.get(id)?.parts.push(bytes));
-socket.on('fileCancel', id => transfers.delete(id));
-
-function renderFile(bubble, id) {
-   const file = transfers.get(id);
-   transfers.delete(id);
-   if (!file) return bubble.append('Transfer started before you joined. Ask the sender to resend.');
-   // Never open active web content under the chat origin.
-   const media = /^(image\/(jpeg|png|gif|webp|avif)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|wav|ogg|webm)|application\/pdf)$/;
-   const type = media.test(file.type) ? file.type : 'application/octet-stream';
-   const blob = new Blob(file.parts, { type });
-   if (blob.size !== file.size) return bubble.append('Incomplete transfer');
-   const url = URL.createObjectURL(blob);
-   urls.add(url);
-   const kind = type.split('/')[0];
-   if (kind !== 'application') {
-      const preview = document.createElement(kind === 'image' ? 'img' : kind);
-      preview.src = url;
-      if (kind === 'image') preview.alt = file.name;
-      else {
-         preview.controls = true;
-         preview.playsInline = true;
-         preview.preload = 'metadata';
-      }
-      bubble.append(preview);
+socket.on('message',m=>{
+   const mine=m.sender===socket.id, follow=mine||near();
+   forget(m.sender);
+   const node=el('article',null,mine?'mine':'incoming');
+   node.tabIndex=-1;
+   if(!mine)node.append(el('strong',m.username));
+   const parent=messages.get(m.reply);
+   if(parent){
+      const quote=button(parent.summary,()=>{parent.node.focus();parent.node.scrollIntoView({block:'center'});});
+      quote.className='quote';node.append(quote);
+   }else if(m.reply)node.append(el('small','Earlier message unavailable'));
+   node.append(el('div',m.text,'body'));
+   if(m.attachment)renderFile(node,m);
+   const votes=el('div'),picker=el('div',null,'picker'),footer=el('footer');
+   picker.hidden=true;
+   for(const emoji of ['❤️','👍','😂','😮','😢','🔥'])picker.append(button(emoji,()=>{
+      socket.emit('react',m.id,emoji);picker.hidden=true;
+   }));
+   footer.append(button('Reply',()=>choose(m.id)),button('☺ +',()=>{
+      picker.hidden=!picker.hidden;
+      if(!picker.hidden)picker.scrollIntoView({block:'nearest'});
+   },'React to message'),el('time',m.time));
+   node.append(votes,footer,picker);
+   messages.set(m.id,{node,votes,picker,summary:m.username+' · '+m.text.slice(0,90)});
+   log.append(node);
+   if(!mine){unread++;alertUser();}
+   if(follow)bottom();else badge();
+});
+socket.on('votes',(id,list,mine)=>{
+   const item=messages.get(id);if(!item)return;
+   const follow=near();
+   item.votes.replaceChildren(...[...new Set(list)].map(emoji=>{
+      const b=button(emoji+' '+list.filter(v=>v===emoji).length,()=>socket.emit('react',id,emoji));
+      b.setAttribute('aria-pressed',String(mine===emoji));return b;
+   }));
+   for(const b of item.picker.children)b.setAttribute('aria-pressed',String(b.textContent===mine));
+   if(follow)bottom();
+});
+socket.on('start',(id,type,size)=>files.set(id,{type,size,parts:[]}));
+socket.on('chunk',(id,data)=>files.get(id)?.parts.push(data));
+socket.on('cancel',id=>files.delete(id));
+function renderFile(node,m){
+   const file=files.get(m.sender);files.delete(m.sender);
+   if(!file)return node.append('Transfer began before you joined.');
+   const safe=/^(image\/(jpeg|png|gif|webp|avif)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|wav|ogg|webm)|application\/pdf)$/;
+   const type=safe.test(file.type)?file.type:'application/octet-stream';
+   const blob=new Blob(file.parts,{type});
+   if(blob.size!==file.size)return node.append('Incomplete file');
+   const url=URL.createObjectURL(blob);urls.add(url);
+   const kind=type.split('/')[0];
+   if(kind==='image'){
+      const image=el('img');image.alt=m.text;image.src=url;
+      const expand=button('',()=>{
+         $('#viewer img').src=url;$('#viewer').showModal();
+      },'View full image');
+      expand.append(image);node.append(expand);
+      image.onload=()=>{if(node===log.lastElementChild&&!unread)bottom();};
+   }else if(kind==='audio'||kind==='video'){
+      const media=el(kind);media.controls=true;media.playsInline=true;media.preload='metadata';media.src=url;node.append(media);
    }
-   if (type !== 'application/octet-stream') {
-      const open = element('a', 'Open');
-      Object.assign(open, { href: url, target: '_blank', rel: 'noopener noreferrer' });
-      bubble.append(open);
+   if(type!=='application/octet-stream'){
+      const open=el('a','Open');Object.assign(open,{href:url,target:'_blank',rel:'noopener noreferrer'});node.append(open);
    }
-   const save = element('a', 'Download');
-   Object.assign(save, { href: url, download: file.name });
-   bubble.append(save);
+   const save=el('a','Download');save.href=url;save.download=m.text;node.append(save);
 }
-
-$('#attach').onclick = () => $('#file').click();
-$('#file').onchange = async event => {
-   const file = event.target.files[0];
-   event.target.value = '';
-   if (!file || sending) return;
-   const status = $('#transfer');
-   if (!file.size || file.size > 50 * 1024 * 1024) {
-      status.textContent = 'Choose a nonempty file up to 50 MB.';
-      return;
-   }
-   const active = session;
-   const send = (name, data) => new Promise((resolve, reject) => {
-      if (active !== session || !socket.connected) return reject();
-      const timer = setTimeout(reject, 30000);
-      socket.emit(name, data, ok => {
-         clearTimeout(timer);
-         ok ? resolve() : reject();
-      });
+$('#attach').onclick=()=>$('#file').click();
+$('#file').onchange=async e=>{
+   const file=e.target.files[0],active=epoch,status=$('#progress'),target=reply;
+   e.target.value='';
+   if(!file||sending)return;
+   if(!file.size||file.size>52428800){status.textContent='Choose a nonempty file up to 50 MB.';return;}
+   const send=(event,data)=>new Promise((resolve,reject)=>{
+      if(epoch!==active||!socket.connected)return reject();
+      const timeout=setTimeout(reject,30000);
+      socket.emit(event,data,ok=>{clearTimeout(timeout);ok?resolve():reject();});
    });
-   sending = true;
-   $('#attach').disabled = true;
-   status.textContent = 'Sending...';
-   try {
-      await send('fileStart', { name: file.name, type: file.type, size: file.size });
-      const step = 262144;
-      for (let offset = 0; offset < file.size; offset += step) {
-         await send('fileChunk', await file.slice(offset, offset + step).arrayBuffer());
-         if (session !== active) return;
-         status.textContent = 'Sending ' + Math.min(100, Math.floor((offset + step) * 100 / file.size)) + '%';
+   sending=$('#attach').disabled=true;status.textContent='Sending…';
+   try{
+      await send('start',{name:file.name,type:file.type,size:file.size,reply:target});
+      for(let i=0;i<file.size;i+=262144){
+         const end=Math.min(file.size,i+262144);
+         await send('chunk',await file.slice(i,end).arrayBuffer());
+         if(epoch!==active)return;
+         status.textContent='Sending '+Math.round(end/file.size*100)+'%';
       }
-      status.textContent = '';
-   } catch {
-      if (session === active) {
-         socket.emit('fileCancel');
-         status.textContent = 'Transfer failed. Please try again.';
-      }
-   } finally {
-      if (session === active) sending = $('#attach').disabled = false;
+      if(reply===target)choose(null);
+      status.textContent='';
+   }catch{
+      if(epoch===active){socket.emit('cancel');status.textContent='Transfer failed. Try again.';}
+   }finally{
+      if(epoch===active)sending=$('#attach').disabled=false;
    }
 };
+window.addEventListener('pagehide',()=>{socket.disconnect();inactive('Disconnected');});
+window.addEventListener('pageshow',e=>{if(e.persisted)socket.connect();});
+const viewport=window.visualViewport;
+function resize(){
+   if(viewport.scale!==1)return;
+   const follow=near();
+   document.body.style.height=viewport.height+'px';
+   document.body.style.top=viewport.offsetTop+'px';
+   if(follow)bottom();else badge();
+}
+if(viewport){
+   viewport.addEventListener('resize',resize);
+   viewport.addEventListener('scroll',resize);resize();
+}

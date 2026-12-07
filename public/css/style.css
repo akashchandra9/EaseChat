@@ -31,3 +31,11 @@ small { display:block; text-align:right; font-size:11px; opacity:.78 }
 .notice { margin:14px auto; text-align:center; font-size:12px; color:#595672; background:#ffffffbc; border-radius:18px; padding:5px 13px }
 #chat-form { padding-bottom:calc(12px + env(safe-area-inset-bottom)) }
 #msg { border-radius:28px }
+.access,#requests>div { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:4px 16px; font-size:14px; overflow-wrap:anywhere }
+.access { background:#f7f6ff; min-height:44px }
+.access button,#requests button { color:#5834bc; font-weight:650; min-height:44px; white-space:nowrap }
+#requests { max-height:24vh; overflow:auto }
+button:disabled { opacity:.55; cursor:default }
+#transfer:not(:empty) { padding:6px 16px; font-size:14px; overflow-wrap:anywhere }
+article :is(img,video,audio) { display:block; width: min(100%,340px); max-height:40vh; object-fit:contain; border-radius:12px; margin:6px 0 }
+article a { display:inline-block; color:inherit; text-decoration:underline; margin-right:8px }

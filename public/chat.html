@@ -13,9 +13,14 @@
 <div><strong id="room-name"></strong><br><button id="members" aria-haspopup="dialog">Members</button></div>
 <a href="index.html">Leave room</a>
 </header>
+<div class="access"><span id="status" role="status">Connecting…</span><button id="lock" hidden></button></div>
+<div id="requests" aria-live="polite"></div>
 <dialog><form method="dialog"><button>Close</button></form><h2>Room members</h2><ul id="users"></ul></dialog>
 <section class="chat-messages" role="log" aria-label="Messages"></section>
+<output id="transfer"></output>
 <form id="chat-form">
+<input hidden type="file" id="file">
+<button type="button" class="avatar" id="attach" aria-label="Share a file" title="Share a file (50 MB maximum)">+</button>
 <input id="msg" aria-label="Message" placeholder="Message…" autocomplete="off" enterkeyhint="send" required>
 <button class="btn" aria-label="Send message"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 3l19 9-19 9 3-9zM6 12h15"/></svg></button>
 </form>

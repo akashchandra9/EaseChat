@@ -234,7 +234,46 @@ function bindActions(node,id){
    },true);
 }
 
+function displayReceipt(tick,status){
+   const labels={sent:'Sent',delivered:'Delivered to everyone',read:'Read by everyone'};
+   tick.className='receipt '+status;
+   tick.title=labels[status];
+   tick.setAttribute('role','img');
+   tick.setAttribute('aria-label',labels[status]);
+   tick.textContent=status==='sent'?'✓':'✓✓';
+}
+socket.on('receipt',(id,status)=>{
+   const tick=messages.get(id)?.tick;
+   if(tick)displayReceipt(tick,status);
+});
+
+// Keep visible messages pending while the tab is hidden or a dialog covers the chat.
+const visibleUnread=new Set();
+function acknowledgeVisible(){
+   if(!socket.connected || document.hidden || document.querySelector('dialog[open]'))return;
+   const bounds=log.getBoundingClientRect();
+   for(const node of visibleUnread){
+      const rect=node.getBoundingClientRect();
+      if(rect.bottom<=bounds.top || rect.top>=bounds.bottom)continue;
+      socket.emit('receipt',node.dataset.messageId,'read');
+      reader.unobserve(node);
+      visibleUnread.delete(node);
+   }
+}
+const reader=new IntersectionObserver(entries=>{
+   for(const entry of entries){
+      if(entry.isIntersecting)visibleUnread.add(entry.target);
+      else visibleUnread.delete(entry.target);
+   }
+   acknowledgeVisible();
+},{root:log});
+document.addEventListener('visibilitychange',acknowledgeVisible);
+document.addEventListener('close',acknowledgeVisible,true);
+log.addEventListener('scroll',acknowledgeVisible);
+
 function inactive(status){
+   reader.disconnect();
+   visibleUnread.clear();
    hideActions();
    epoch++;sending=false;stop();choose(null);
    document.querySelectorAll('dialog[open]').forEach(d=>d.close());
@@ -284,14 +323,25 @@ socket.on('message',m=>{
       quote.className='quote';node.append(quote);
    }else if(m.reply)node.append(el('small','Earlier message unavailable'));
    const body=el('div',null,'body');
-   body.append(document.createTextNode(m.text),el('time',m.time));
+   const time=el('time',m.time);
+   const tick=mine?el('span'):null;
+   if(tick){
+      displayReceipt(tick,'sent');
+      time.append(tick);
+   }
+   body.append(document.createTextNode(m.text),time);
    node.append(body);
-   if(m.attachment)renderFile(node,m);
+   const received=!m.attachment || renderFile(node,m)===true;
    const votes=el('div',null,'votes');
    node.append(votes);
-   messages.set(m.id,{node,votes,summary:m.username+' · '+m.text.slice(0,90)});
+   messages.set(m.id,{node,votes,tick,summary:m.username+' · '+m.text.slice(0,90)});
    bindActions(node,m.id);
    log.append(node);
+   if(!mine && received){
+      socket.emit('receipt',m.id,'delivered');
+      node.dataset.messageId=m.id;
+      reader.observe(node);
+   }
    if(!mine){unread++;alertUser();}
    if(follow)bottom();else badge();
 });
@@ -332,6 +382,7 @@ function renderFile(node,m){
       const open=el('a','Open');Object.assign(open,{href:url,target:'_blank',rel:'noopener noreferrer'});node.append(open);
    }
    const save=el('a','Download');save.href=url;save.download=m.text;node.append(save);
+   return true;
 }
 $('#attach').onclick=()=>$('#file').click();
 $('#file').onchange=async e=>{

@@ -63,3 +63,25 @@ article.ready::before{content:'↩';position:absolute;right:calc(100% + 12px);to
    article{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
    .actions button{min-height:44px}
 }
+.mine .body time{opacity:1;color:#eeeaff}
+.receipt{display:inline-block;margin-left:4px;padding-right:3px;font:700 13px/1 system-ui,sans-serif;letter-spacing:-4px;color:#e1dcef;white-space:nowrap}
+.receipt.read{color:#65e3ff}
+
+/* Keep the final layout in place while each new bubble settles into view.
+   Swipe-to-reply uses the separate translate property. */
+@media (prefers-reduced-motion: no-preference){
+   #log article{
+      --entry-x:-7px;
+      transform-origin:left bottom;
+      animation:bubble-in 220ms cubic-bezier(.2,.75,.25,1);
+   }
+   #log article.mine{
+      --entry-x:7px;
+      transform-origin:right bottom;
+   }
+   .receipt{transition:color 180ms ease}
+}
+@keyframes bubble-in{
+   from{opacity:0;transform:translate(var(--entry-x),7px) scale(.975)}
+   to{opacity:1;transform:none}
+}

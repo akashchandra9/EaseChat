@@ -49,15 +49,30 @@ io.on('connection',s=>{
    s.on('typing',active=>{
       if(member()) s.to(r.key).emit('typing',s.id,active===true);
    });
-   // Track only message IDs, eligible recipients and reactions, never message bodies.
+   // Freeze the audience at send time. Later arrivals cannot acknowledge old messages.
    function publish(text,reply,attachment=false){
       const key=id();
       const parent=r.messages.get(reply);
       const audience=new Set(r.members.keys());
-      r.messages.set(key,{audience,votes:new Map()});
+      r.messages.set(key,{audience,votes:new Map(),sender:s.id,
+         delivered:new Set(),read:new Set(),status:'sent'});
       io.to(r.key).emit('message',{...format(s.nickname,text),sender:s.id,id:key,
          reply:parent?.audience.has(s.id)?reply:null,attachment});
    }
+   s.on('receipt',(key,status)=>{
+      if(!member() || !['delivered','read'].includes(status))return;
+      const m=r.messages.get(key);
+      if(!m || m.sender===s.id || !m.audience.has(s.id))return;
+      m.delivered.add(s.id);
+      if(status==='read')m.read.add(s.id);
+      const recipients=m.audience.size-1;
+      const next=m.read.size===recipients?'read':
+         m.delivered.size===recipients?'delivered':'sent';
+      if(next!==m.status){
+         m.status=next;
+         r.members.get(m.sender)?.emit('receipt',key,next);
+      }
+   });
    s.on('chatMessage',(text,reply)=>{
       if(member() && typeof text==='string' && text.trim()) publish(text,reply);
    });

@@ -1,62 +1,25 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-   <head>
-      <meta charset="UTF-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-      <link
-         rel="shortcut icon"
-         href="img/icon.jpg"
-         type="image/x-icon"
-      />
-      <link
-         rel="stylesheet"
-         href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.12.1/css/all.min.css"
-         integrity="sha256-mmgLkCYLUQbXn0B1SRqzHar6dCnv9oZFPEC1g1cwlkk="
-         crossorigin="anonymous"
-      />
-      <link rel="stylesheet" href="css/style.css" />
-      <title>EaseChat</title>
-   </head>
-   <body>
-      <div class="chat-container">
-         <header class="chat-header">
-            <h1>
-               <i class="fas fa-comment-dots"></i> EaseChat
-            </h1>
-            <a href="index.html" class="btn">Leave Room</a>
-         </header>
-         <main class="chat-main">
-            <div class="chat-sidebar">
-               <h3><i class="fas fa-comments"></i> Room Name:</h3>
-               <h2 id="room-name"></h2>
-               <h3><i class="fas fa-users"></i> Users</h3>
-               <ul id="users"></ul>
-            </div>
-            <div class="chat-messages"></div>
-         </main>
-         <div class="chat-form-container">
-            <form id="chat-form">
-               <input
-                  id="msg"
-                  type="text"
-                  placeholder="Enter Message"
-                  required
-                  autocomplete="off"
-               />
-               <button class="btn send-button">
-                  <i class="fas fa-paper-plane"></i> Send
-               </button>
-            </form>
-         </div>
-      </div>
-
-
-      <script
-         src="https://cdnjs.cloudflare.com/ajax/libs/qs/6.10.1/qs.min.js"
-         integrity="sha512-aTKlYRb1QfU1jlF3k+aS4AqTpnTXci4R79mkdie/bp6Xm51O5O3ESAYhvg6zoicj/PD6VYY0XrYwsWLcvGiKZQ=="
-         crossorigin="anonymous"
-      ></script>
-      <script src="/socket.io/socket.io.js"></script>
-      <script src="js/script.js"></script>
-   </body>
-</html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>EaseChat</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="chat">
+<main>
+<header>
+<b class="avatar" aria-hidden="true">#</b>
+<div><strong id="room-name"></strong><br><button id="members" aria-haspopup="dialog">Members</button></div>
+<a href="index.html">Leave room</a>
+</header>
+<dialog><form method="dialog"><button>Close</button></form><h2>Room members</h2><ul id="users"></ul></dialog>
+<section class="chat-messages" role="log" aria-label="Messages"></section>
+<form id="chat-form">
+<input id="msg" aria-label="Message" placeholder="Message…" autocomplete="off" enterkeyhint="send" required>
+<button class="btn" aria-label="Send message"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 3l19 9-19 9 3-9zM6 12h15"/></svg></button>
+</form>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script src="js/script.js"></script>
+</body></html>
